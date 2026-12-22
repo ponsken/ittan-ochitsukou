@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>いったん、落ち着こう｜3Dゲーム</title>
+<style>
+* { box-sizing: border-box; }
+body { margin: 0; background: #e7f3e9; color: #203950; font: 1rem/1.5 system-ui, sans-serif; }
+main { max-width: 740px; margin: auto; padding: 14px; }
+h1 { font-size: clamp(1.25rem, 5vw, 2rem); margin: .5rem 0; }
+a { color: #294969; }
+#world { height: clamp(240px, 47vh, 460px); border-radius: 16px; overflow: hidden; background: #cadfda; }
+canvas { display: block; }
+#hint { min-height: 3em; margin: .5rem 0; }
+.controls { display: flex; flex-wrap: wrap; align-items: center; gap: .8rem; }
+.arrows { display: grid; grid-template-columns: repeat(3, 48px); gap: 4px; touch-action: none; }
+button { font: inherit; min-height: 44px; border: 1px solid #9db2c8; border-radius: 10px; padding: .45rem .7rem; background: #fff; color: #203950; cursor: pointer; }
+button[data-dir] { touch-action: none; user-select: none; }
+button:disabled { opacity: .5; }
+[data-dir="up"] { grid-column: 2; }
+[data-dir="left"] { grid-column: 1; }
+#interact, #close { background: #365b80; color: white; }
+dialog { border: 1px solid #9db2c8; border-radius: 16px; width: min(92%, 500px); max-height: 88dvh; padding: 1.2rem; color: inherit; }
+dialog::backdrop { background: #122a3cb5; }
+#choices { display: grid; gap: .55rem; }
+</style>
+</head>
+<body>
+<main>
+<a href="./index.html">← シナリオ編へ</a>
+<h1>いったん、落ち着こう｜3Dゲーム</h1>
+<div id="world" aria-label="練習用の3Dの街"></div>
+<p id="hint" role="status">3Dの街を読み込んでいます。矢印キー、WASD、画面の矢印で移動できます。</p>
+<div class="controls">
+  <div class="arrows" aria-label="移動">
+    <button type="button" data-dir="up" aria-label="上へ">↑</button>
+    <button type="button" data-dir="left" aria-label="左へ">←</button>
+    <button type="button" data-dir="down" aria-label="下へ">↓</button>
+    <button type="button" data-dir="right" aria-label="右へ">→</button>
+  </div>
+  <button type="button" id="interact" disabled>場面を体験する</button>
+</div>
+</main>
+<dialog aria-labelledby="scene-title" id="scene">
+<h2 id="scene-title"></h2>
+<p id="story"></p>
+<div id="choices"></div>
+<p><button type="button" id="close">街へ戻る</button></p>
+</dialog>
+<script type="module">
+const world = document.querySelector('#world');
+const hint = document.querySelector('#hint');
+const interact = document.querySelector('#interact');
+const panel = document.querySelector('#scene');
+const title = document.querySelector('#scene-title');
+const story = document.querySelector('#story');
+const choices = document.querySelector('#choices');
+const scenes = [
+  { title:'職場', x:-7, z:-4, color:0x789ebf, situation:'上司に「こんなこともできないの？」と言われた。',
+    actions:[
+      ['その場で言い返す','言いたいことは伝えたものの、どこを直せばよいかはわからないままだった。'],
+      ['指摘の内容を聞き直す','「どこを直せばいいですか？」と尋ねると、話を作業の内容に戻せた。']
+    ], idea:'認知的再評価。相手の言葉と、それを聞いて自分が受け取った意味を分けて考える方法です。' },
+  { title:'ブランド店', x:0, z:-6, color:0xb18c9d, situation:'買う予定のなかったバッグを見つけた。セールは今日までだという。',
+    actions:[
+      ['その場で会計する','買えた安心感のあとで、今月は別の出費も予定していたことを思い出した。'],
+      ['商品名だけ控える','店を出てから、期限がなくても欲しいかを自分のペースで考えられた。']
+    ], idea:'希少性。期限や数が限られていると、手に入れることが急に大事に感じられることがあります。' },
+  { title:'開業予定の店舗', x:7, z:-4, color:0xc49b6c, situation:'飲食店を始めたい。空き店舗が気に入り、来店の見込みを調べる前に契約したくなった。',
+    actions:[
+      ['手応えを信じて申し込む','物件は押さえられた。来店数が読めないうちに、毎月の家賃がかかることになった。'],
+      ['契約前に小さく試す','試験出店を計画し、実際に何人がお金を払って買うかを確認することにした。']
+    ], idea:'確証バイアス。期待に合う情報に目が向きやすくなる傾向です。計画を見直すきっかけになる情報も探してみましょう。' }
+];
+
+function showChoices(options, onSelect) {
+  choices.replaceChildren();
+  options.forEach((label, index) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = label;
+    button.addEventListener('click', () => onSelect(index));
+    choices.append(button);
+  });
+  choices.firstElementChild?.focus();
+}
+
+function openScene(scene) {
+  title.textContent = scene.title;
+  story.textContent = scene.situation + ' 今の気持ちは？';
+  panel.showModal();
+  const feelings = ['腹が立つ', '焦る', '気分が高まる', 'よくわからない'];
+  showChoices(feelings, feeling => {
+    story.textContent = '選んだ気持ち『' + feelings[feeling] + '』。次にどうする？';
+    showChoices(scene.actions.map(action => action[0]), index => {
+      const reflection = document.createElement('p');
+      reflection.textContent = scene.idea;
+      story.textContent = 'このシナリオの結末。' + scene.actions[index][1];
+      choices.replaceChildren(reflection);
+      document.querySelector('#close').focus();
+    });
+  });
+}
+document.querySelector('#close').onclick = () => panel.close();
+
+async function start() {
+  const THREE = await import('https://cdn.jsdelivr.net/npm/three@0.160.1/build/three.module.js');
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0xcadfda);
+  const camera = new THREE.PerspectiveCamera(45, 1, .1, 100);
+  const renderer = new THREE.WebGLRenderer({ antialias:true });
+  renderer.setPixelRatio(Math.min(1.5, window.devicePixelRatio || 1));
+  world.append(renderer.domElement);
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x758077, 2.4));
+  const sun = new THREE.DirectionalLight(0xfff0d7, 2);
+  sun.position.set(3, 12, 6);
+  scene.add(sun);
+
+  function box(w,h,d,color,x,y,z,parent=scene) {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w,h,d),new THREE.MeshStandardMaterial({color}));
+    mesh.position.set(x,y,z);
+    parent.add(mesh);
+    return mesh;
+  }
+
+  box(25,.2,21,0xaabca1,0,-.16,0);
+  box(23,.04,4,0xdce1d9,0,-.035,1);
+  scenes.forEach(place => {
+    box(4,2.7,2.2,place.color,place.x,1.35,place.z-1.6);
+    box(4.3,.18,2.5,0x405269,place.x,2.77,place.z-1.6);
+    box(.9,1.5,.12,0x394b59,place.x,.75,place.z-.46);
+    box(1.45,.12,1.05,place.color,place.x,.04,place.z+.55);
+    const canvas = document.createElement('canvas');
+    canvas.width=512;
+    canvas.height=128;
+    const pen=canvas.getContext('2d');
+    pen.fillStyle='#233b54';
+    pen.fillRect(0,0,512,128);
+    pen.fillStyle='#ffffff';
+    pen.textAlign='center';
+    pen.textBaseline='middle';
+    pen.font='bold 54px sans-serif';
+    pen.fillText(place.title,256,64);
+    const sign=new THREE.Mesh(new THREE.PlaneGeometry(3.1,.78),new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(canvas)}));
+    sign.position.set(place.x,2.15,place.z-.48);
+    scene.add(sign);
+  });
+
+  const player = new THREE.Group();
+  box(.55,.68,.38,0x365b80,0,.78,0,player);
+  box(.43,.42,.42,0xe5bda0,0,1.31,0,player);
+  box(.46,.14,.45,0x344054,0,1.55,0,player);
+  box(.19,.43,.23,0x394654,-.15,.24,0,player);
+  box(.19,.43,.23,0x394654,.15,.24,0,player);
+  player.position.z=4;
+  scene.add(player);
+
+  const keys = {ArrowUp:'up',w:'up',ArrowDown:'down',s:'down',ArrowLeft:'left',a:'left',ArrowRight:'right',d:'right'};
+  const pressed = new Set();
+  const touches = new Map();
+  let nearby = null;
+  let lastTime = 0;
+  window.addEventListener('keydown', event => {
+    const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
+    if (!keys[key] || panel.open) return;
+    event.preventDefault();
+    pressed.add(key);
+  });
+  window.addEventListener('keyup', event => pressed.delete(event.key.length === 1 ? event.key.toLowerCase() : event.key));
+  document.querySelectorAll('[data-dir]').forEach(button => {
+    button.addEventListener('pointerdown', event => {
+      button.setPointerCapture(event.pointerId);
+      touches.set(event.pointerId,button.dataset.dir);
+    });
+    ['pointerup','pointercancel','lostpointercapture'].forEach(name => {
+      button.addEventListener(name,event => touches.delete(event.pointerId));
+    });
+  });
+  function clearMovement() { pressed.clear(); touches.clear(); }
+  window.addEventListener('blur', clearMovement);
+  document.addEventListener('visibilitychange', clearMovement);
+  interact.onclick = () => {
+    if (!nearby || panel.open) return;
+    clearMovement();
+    openScene(nearby);
+  };
+
+  function resize() {
+    renderer.setSize(world.clientWidth, world.clientHeight);
+    camera.aspect=world.clientWidth/world.clientHeight;
+    camera.updateProjectionMatrix();
+  }
+  new ResizeObserver(resize).observe(world);
+  resize();
+
+  renderer.setAnimationLoop(time => {
+    const delta = Math.min((time-lastTime)/1000,.05);
+    lastTime=time;
+    const move = new Set([...Array.from(pressed,key => keys[key]),...touches.values()]);
+    if (!panel.open) {
+      const x=Number(move.has('right'))-Number(move.has('left'));
+      const z=Number(move.has('down'))-Number(move.has('up'));
+      if (x || z) {
+        const distance=4.8*delta/Math.hypot(x,z);
+        const nextX=THREE.MathUtils.clamp(player.position.x+x*distance,-10,10);
+        const nextZ=THREE.MathUtils.clamp(player.position.z+z*distance,-8,7);
+        const blocked=scenes.some(place => Math.abs(nextX-place.x)<2.22 && nextZ>place.z-2.9 && nextZ<place.z-.3);
+        if (!blocked) player.position.set(nextX,0,nextZ);
+        player.rotation.y=Math.atan2(x,z);
+      }
+    }
+    nearby=scenes.find(place => Math.hypot(player.position.x-place.x,player.position.z-place.z-.7)<1.65);
+    const message=nearby ? nearby.title+'に到着。「場面を体験する」を押してください。' : '矢印を押して移動し、建物の入口に近づいてください。';
+    if (hint.textContent !== message) hint.textContent=message;
+    interact.disabled=!nearby;
+    camera.position.set(player.position.x,9,player.position.z+10);
+    camera.lookAt(player.position.x,0,player.position.z-2);
+    renderer.render(scene,camera);
+  });
+}
+start().catch(() => {
+  hint.textContent='3Dの街を開けませんでした。通信環境とWebGLに対応したブラウザを確認して、再読み込みしてください。';
+});
+</script>
+</body>
+</html>
